@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>CNN+RNN Autonomous Navigator — Live Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Exo+2:wght@300;400;600;700;900&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --bg:       #050a10;
+    --panel:    #0b1220;
+    --border:   #1a2840;
+    --cyan:     #00e5ff;
+    --orange:   #ff6b35;
+    --green:    #00ff9d;
+    --red:      #ff2a4a;
+    --yellow:   #ffd600;
+    --text:     #cdd9e8;
+    --muted:    #4a6080;
+    --font-mono: 'Share Tech Mono', monospace;
+    --font-ui:   'Exo 2', sans-serif;
+  }
+
+  * { margin:0; padding:0; box-sizing:border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-ui);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Grid scanline overlay */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background:
+      repeating-linear-gradient(0deg, transparent, transparent 39px, rgba(0,229,255,0.03) 40px),
+      repeating-linear-gradient(90deg, transparent, transparent 39px, rgba(0,229,255,0.03) 40px);
+    pointer-events: none; z-index: 0;
+  }
+
+  /* ── HEADER ── */
+  header {
+    position: relative; z-index: 10;
+    border-bottom: 1px solid var(--border);
+    padding: 14px 28px;
+    display: flex; align-items: center; justify-content: space-between;
+    background: linear-gradient(180deg, rgba(0,229,255,0.05) 0%, transparent 100%);
+  }
+  .logo { display: flex; align-items: center; gap: 12px; }
+  .logo-icon {
+    width: 38px; height: 38px;
+    border: 2px solid var(--cyan);
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px;
+    box-shadow: 0 0 16px rgba(0,229,255,0.3);
+    animation: pulse-border 2s ease-in-out infinite;
+  }
+  @keyframes pulse-border {
+    0%,100% { box-shadow: 0 0 16px rgba(0,229,255,0.3); }
+    50%      { box-shadow: 0 0 28px rgba(0,229,255,0.6); }
+  }
+  .logo-text { font-weight: 900; font-size: 1.1rem; letter-spacing: 2px; color: var(--cyan); }
+  .logo-sub  { font-size: 0.65rem; color: var(--muted); letter-spacing: 3px; text-transform: uppercase; margin-top: 2px; }
+
+  .header-right { display: flex; align-items: center; gap: 20px; }
+  .status-chip {
+    font-family: var(--font-mono);
+    font-size: 0.7rem; letter-spacing: 2px;
+    padding: 4px 12px; border-radius: 2px;
+    border: 1px solid var(--green);
+    color: var(--green);
+    background: rgba(0,255,157,0.07);
+    animation: blink-green 1.5s step-end infinite;
+  }
+  @keyframes blink-green {
+    0%,100% { opacity: 1; } 50% { opacity: 0.4; }
+  }
+  #global-time { font-family: var(--font-mono); font-size: 0.8rem; color: var(--muted); }
+
+  /* ── LAYOUT ── */
+  .main-grid {
+    position: relative; z-index: 5;
+    display: grid;
+    grid-template-columns: 340px 1fr 300px;
+    grid-template-rows: auto auto;
+    gap: 12px;
+    padding: 12px 16px 16px;
+    height: calc(100vh - 66px);
+  }
+
+  /* ── PANELS ── */
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+    position: relative;
+  }
+  .panel::before {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--cyan), transparent);
+    opacity: 0.4;
+  }
+  .panel-title {
+    padding: 8px 14px;
+    font-size: 0.65rem; font-weight: 700; letter-spacing: 3px;
+    text-transform: uppercase; color: var(--cyan);
+    border-bottom: 1px solid var(--border);
+    background: rgba(0,229,255,0.03);
+    font-family: var(--font-mono);
+    display: flex; align-items: center; gap: 8px;
+  }
+  .panel-title .dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--cyan);
+    box-shadow: 0 0 8px var(--cyan);
+  }
+  .panel-body { padding: 12px; }
+
+  /* ── CAMERA VIEW ── */
+  .camera-panel {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    display: flex; flex-direction: column;
+  }
+  #camera-canvas {
+    width: 100%; flex: 1;
+    display: block;
+    image-rendering: pixelated;
+  }
+  .camera-overlay {
+    position: relative;
+    flex: 1;
+    display: flex; flex-direction: column;
+  }
+  canvas#cam { width: 100%; height: 100%; display: block; }
+
+  /* ── LEFT COLUMN ── */
+  .left-col { grid-column: 1; grid-row: 1/3; display: flex; flex-direction: column; gap: 12px; }
+
+  /* GAUGES */
+  .gauge-row { display: flex; gap: 10px; padding: 10px; }
+  .gauge {
+    flex: 1; text-align: center;
+    padding: 12px 8px;
+    background: rgba(0,0,0,0.3);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+  }
+  .gauge-label { font-size: 0.6rem; letter-spacing: 2px; color: var(--muted); text-transform: uppercase; font-family: var(--font-mono); }
+  .gauge-value { font-size: 1.5rem; font-weight: 900; margin: 4px 0 2px; font-family: var(--font-mono); }
+  .gauge-unit  { font-size: 0.6rem; color: var(--muted); font-family: var(--font-mono); }
+
+  /* METRIC BARS */
+  .metric { margin: 8px 0; }
+  .metric-header { display: flex; justify-content: space-between; margin-bottom: 4px; }
+  .metric-name  { font-size: 0.68rem; color: var(--muted); letter-spacing: 1.5px; text-transform: uppercase; font-family: var(--font-mono); }
+  .metric-val   { font-size: 0.72rem; font-family: var(--font-mono); font-weight: 700; }
+  .bar-track {
+    height: 6px; background: rgba(255,255,255,0.05);
+    border-radius: 3px; overflow: hidden;
+  }
+  .bar-fill {
+    height: 100%; border-radius: 3px;
+    transition: width 0.3s ease, background 0.3s;
+  }
+
+  /* ATTENTION STRIP */
+  #attn-canvas { width: 100%; height: 40px; display: block; border-radius: 4px; margin-top: 4px; }
+
+  /* ── RIGHT COLUMN ── */
+  .right-col { grid-column: 3; grid-row: 1/3; display: flex; flex-direction: column; gap: 12px; }
+
+  /* COMMAND DISPLAY */
+  .command-box {
+    background: rgba(0,0,0,0.5);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 14px 12px;
+    margin: 10px;
+    text-align: center;
+  }
+  .command-label { font-size: 0.6rem; letter-spacing: 3px; color: var(--muted); text-transform: uppercase; font-family: var(--font-mono); margin-bottom: 8px; }
+  #action-text {
+    font-size: 0.95rem; font-weight: 700; letter-spacing: 1px;
+    line-height: 1.4;
+    transition: color 0.3s;
+    font-family: var(--font-ui);
+  }
+
+  /* STEERING WHEEL */
+  .wheel-container { display: flex; justify-content: center; align-items: center; padding: 10px; }
+  canvas#wheel { display: block; }
+
+  /* MINI MAP */
+  canvas#minimap { width: 100%; display: block; border-top: 1px solid var(--border); }
+
+  /* LOG */
+  #log-list {
+    list-style: none;
+    font-family: var(--font-mono);
+    font-size: 0.65rem;
+    max-height: 160px;
+    overflow-y: auto;
+    padding: 6px 10px;
+  }
+  #log-list li {
+    padding: 3px 0;
+    border-bottom: 1px solid rgba(255,255,255,0.04);
+    color: var(--muted);
+    display: flex; gap: 8px;
+  }
+  #log-list li.danger { color: var(--red); }
+  #log-list li.warn   { color: var(--yellow); }
+  #log-list li.ok     { color: var(--green); }
+  #log-list li .ts    { color: rgba(255,255,255,0.2); }
+
+  /* BUTTONS */
+  .btn-row { display: flex; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--border); }
+  .btn {
+    flex: 1; padding: 8px 4px;
+    font-family: var(--font-mono); font-size: 0.65rem; letter-spacing: 1.5px;
+    border: 1px solid var(--border); border-radius: 3px;
+    background: rgba(0,0,0,0.4); color: var(--text);
+    cursor: pointer; text-transform: uppercase;
+    transition: all 0.2s;
+  }
+  .btn:hover { border-color: var(--cyan); color: var(--cyan); background: rgba(0,229,255,0.06); }
+  .btn.active { border-color: var(--orange); color: var(--orange); background: rgba(255,107,53,0.1); }
+
+  /* SCROLLBAR */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: var(--panel); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  /* ARCH DIAGRAM */
+  canvas#arch { width: 100%; display: block; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-icon">🤖</div>
+    <div>
+      <div class="logo-text">NAVIGATOR-X</div>
+      <div class="logo-sub">CNN+RNN Obstacle Detection System</div>
+    </div>
+  </div>
+  <div class="header-right">
+    <div class="status-chip">● SYSTEM ACTIVE</div>
+    <div id="global-time">--:--:--</div>
+  </div>
+</header>
+
+<div class="main-grid">
+
+  <!-- ── LEFT COLUMN ── -->
+  <div class="left-col">
+
+    <!-- Model Outputs Panel -->
+    <div class="panel">
+      <div class="panel-title"><span class="dot"></span>Model Outputs</div>
+      <div class="gauge-row">
+        <div class="gauge">
+          <div class="gauge-label">Distance</div>
+          <div class="gauge-value" id="g-dist" style="color:var(--cyan)">--</div>
+          <div class="gauge-unit">METERS</div>
+        </div>
+        <div class="gauge">
+          <div class="gauge-label">Speed</div>
+          <div class="gauge-value" id="g-speed" style="color:var(--green)">--</div>
+          <div class="gauge-unit">THROTTLE</div>
+        </div>
+        <div class="gauge">
+          <div class="gauge-label">Steer</div>
+          <div class="gauge-value" id="g-steer" style="color:var(--orange)">--</div>
+          <div class="gauge-unit">DEGREES</div>
+        </div>
+      </div>
+
+      <div class="panel-body">
+        <div class="metric">
+          <div class="metric-header">
+            <span class="metric-name">Obstacle Probability</span>
+            <span class="metric-val" id="v-obs" style="color:var(--cyan)">0%</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill" id="b-obs" style="background:var(--cyan);width:0%"></div></div>
+        </div>
+        <div class="metric">
+          <div class="metric-header">
+            <span class="metric-name">Danger Score</span>
+            <span class="metric-val" id="v-danger" style="color:var(--red)">0%</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill" id="b-danger" style="background:var(--red);width:0%"></div></div>
+        </div>
+        <div class="metric">
+          <div class="metric-header">
+            <span class="metric-name">Speed Command</span>
+            <span class="metric-val" id="v-speed" style="color:var(--green)">0%</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill" id="b-speed" style="background:var(--green);width:0%"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Temporal Attention -->
+    <div class="panel">
+      <div class="panel-title"><span class="dot"></span>Temporal Attention — LSTM</div>
+      <div class="panel-body">
+        <div style="font-size:0.63rem;color:var(--muted);margin-bottom:6px;font-family:var(--font-mono);">
+          Which frames the model is focusing on (seq of 10)
+        </div>
+        <canvas id="attn-canvas" height="40"></canvas>
+      </div>
+    </div>
+
+    <!-- Architecture Diagram -->
+    <div class="panel" style="flex:1">
+      <div class="panel-title"><span class="dot"></span>Model Architecture</div>
+      <canvas id="arch" height="220"></canvas>
+    </div>
+
+  </div>
+
+  <!-- ── CENTER: CAMERA ── -->
+  <div class="panel camera-panel">
+    <div class="panel-title"><span class="dot"></span>Robot Camera Feed — Simulated Frames</div>
+    <div style="position:relative;flex:1;display:flex;flex-direction:column;">
+      <canvas id="cam" style="flex:1;width:100%;display:block;"></canvas>
+    </div>
+    <div class="btn-row">
+      <button class="btn active" id="btn-sim" onclick="toggleSim()">⏸ Pause</button>
+      <button class="btn" onclick="triggerObstacle()">🧱 Inject Obstacle</button>
+      <button class="btn" onclick="clearObstacle()">✅ Clear Path</button>
+      <button class="btn" onclick="setScene('corridor')">🏛 Corridor</button>
+      <button class="btn" onclick="setScene('outdoor')">🌿 Outdoor</button>
+    </div>
+  </div>
+
+  <!-- ── RIGHT COLUMN ── -->
+  <div class="right-col">
+
+    <!-- Action Command -->
+    <div class="panel">
+      <div class="panel-title"><span class="dot"></span>Navigation Command</div>
+      <div class="command-box">
+        <div class="command-label">Active Decision</div>
+        <div id="action-text" style="color:var(--green)">Initializing...</div>
+      </div>
+    </div>
+
+    <!-- Steering Wheel -->
+    <div class="panel">
+      <div class="panel-title"><span class="dot"></span>Steering Visualizer</div>
+      <div class="wheel-container">
+        <canvas id="wheel" width="160" height="160"></canvas>
+      </div>
+    </div>
+
+    <!-- Mini Map -->
+    <div class="panel" style="flex:1">
+      <div class="panel-title"><span class="dot"></span>Robot Path Map</div>
+      <canvas id="minimap" height="200"></canvas>
+    </div>
+
+    <!-- Event Log -->
+    <div class="panel">
+      <div class="panel-title"><span class="dot"></span>Event Log</div>
+      <ul id="log-list"></ul>
+    </div>
+
+  </div>
+</div>
+
+<script>
+// ════════════════════════════════════════════════════════
+//   CNN+RNN AUTONOMOUS NAVIGATION — LIVE DASHBOARD
+//   Simulates real model inference in the browser
+// ════════════════════════════════════════════════════════
+
+const camCanvas  = document.getElementById('cam');
+const camCtx     = camCanvas.getContext('2d');
+const wheelCanvas= document.getElementById('wheel');
+const wheelCtx   = wheelCanvas.getContext('2d');
+const attnCanvas = document.getElementById('attn-canvas');
+const attnCtx    = attnCanvas.getContext('2d');
+const archCanvas = document.getElementById('arch');
+const archCtx    = archCanvas.getContext('2d');
+const mapCanvas  = document.getElementById('minimap');
+const mapCtx     = mapCanvas.getContext('2d');
+
+let running = true;
+let step    = 0;
+let scene   = 'corridor';
+let obstacleMode = false;
+let obstacleSize = 0;
+let attnHistory  = new Array(10).fill(0.1);
+
+// Robot path for minimap
+let robotPath = [];
+let robotX = 150, robotY = 180;
+let robotAngle = -Math.PI/2;
+
+// ── SIMULATION STATE ──────────────────────────────────
+function simulateModelOutput() {
+  const t = step;
+
+  // Obstacle grows/shrinks based on mode
+  if (obstacleMode) {
+    obstacleSize = Math.min(obstacleSize + 3, 70);
+  } else {
+    obstacleSize = Math.max(obstacleSize - 2, 0);
+  }
+
+  const obs_prob   = Math.min(1, obstacleSize / 70);
+  const distance   = Math.max(0.3, 15 - obstacleSize * 0.18);
+  const danger     = Math.pow(obs_prob, 1.5);
+  const speed      = Math.max(0.05, 1 - danger * 0.95);
+  const steering   = obs_prob > 0.2 ? (Math.sin(t * 0.3) * 35 * obs_prob) : (Math.sin(t * 0.08) * 4);
+
+  // Temporal attention: recent frames more relevant when obstacle present
+  attnHistory.shift();
+  const new_attn = 0.05 + obs_prob * 0.7 + Math.random() * 0.1;
+  attnHistory.push(Math.min(1, new_attn));
+
+  return { obs_prob, distance, danger, speed, steering };
+}
+
+// ── CAMERA CANVAS DRAW ────────────────────────────────
+function resizeCam() {
+  camCanvas.width  = camCanvas.offsetWidth;
+  camCanvas.height = camCanvas.offsetHeight;
+}
+
+function drawCamera(state) {
+  const W = camCanvas.width, H = camCanvas.height;
+  camCtx.clearRect(0, 0, W, H);
+
+  // Background: corridor or outdoor
+  if (scene === 'corridor') {
+    // Dark corridor with perspective
+    const grad = camCtx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, '#080c12');
+    grad.addColorStop(1, '#0d1520');
+    camCtx.fillStyle = grad;
+    camCtx.fillRect(0, 0, W, H);
+
+    // Perspective walls
+    camCtx.strokeStyle = '#1a2840';
+    camCtx.lineWidth = 1;
+    const vx = W/2, vy = H*0.4;
+    for(let x = 0; x <= W; x += W/8) {
+      camCtx.beginPath();
+      camCtx.moveTo(x, H);
+      camCtx.lineTo(vx + (x-vx)*0.15, vy);
+      camCtx.stroke();
+    }
+    // Floor grid lines
+    for(let y = vy; y <= H; y += (H-vy)/6) {
+      camCtx.beginPath();
+      camCtx.moveTo(0, y);
+      camCtx.lineTo(W, y);
+      camCtx.stroke();
+    }
+  } else {
+    // Outdoor scene
+    const sky = camCtx.createLinearGradient(0, 0, 0, H*0.6);
+    sky.addColorStop(0, '#0a1828');
+    sky.addColorStop(1, '#142030');
+    camCtx.fillStyle = sky;
+    camCtx.fillRect(0, 0, W, H*0.6);
+
+    const ground = camCtx.createLinearGradient(0, H*0.6, 0, H);
+    ground.addColorStop(0, '#0f1a10');
+    ground.addColorStop(1, '#0a1208');
+    camCtx.fillStyle = ground;
+    camCtx.fillRect(0, H*0.6, W, H*0.4);
+
+    // Stars
+    for(let i=0;i<60;i++){
+      camCtx.fillStyle = `rgba(255,255,255,${Math.random()*0.5+0.1})`;
+      camCtx.fillRect(Math.random()*W, Math.random()*H*0.5, 1, 1);
+    }
+  }
+
+  // Draw obstacle if present
+  if (obstacleSize > 2) {
+    const ox = W/2, oy = H * 0.5;
+    const sz = obstacleSize * (W/200);
+
+    // Obstacle glow
+    const glowGrad = camCtx.createRadialGradient(ox, oy, 0, ox, oy, sz*1.8);
+    glowGrad.addColorStop(0, `rgba(255,42,74,${state.obs_prob * 0.4})`);
+    glowGrad.addColorStop(1, 'rgba(255,42,74,0)');
+    camCtx.fillStyle = glowGrad;
+    camCtx.fillRect(ox-sz*2, oy-sz*2, sz*4, sz*4);
+
+    // Obstacle box
+    camCtx.fillStyle = `rgba(180,40,60,0.85)`;
+    camCtx.fillRect(ox-sz, oy-sz*1.4, sz*2, sz*2.8);
+
+    // Obstacle highlight
+    camCtx.fillStyle = `rgba(255,80,80,0.3)`;
+    camCtx.fillRect(ox-sz, oy-sz*1.4, sz*2, sz*0.4);
+
+    // Bounding box overlay
+    if (state.obs_prob > 0.3) {
+      const boxColor = state.danger > 0.6 ? '#ff2a4a' : state.danger > 0.3 ? '#ffd600' : '#00e5ff';
+      camCtx.strokeStyle = boxColor;
+      camCtx.lineWidth = 2;
+      camCtx.setLineDash([6,3]);
+      camCtx.strokeRect(ox-sz-6, oy-sz*1.4-6, sz*2+12, sz*2.8+12);
+      camCtx.setLineDash([]);
+
+      // Corner markers
+      const corners = [[ox-sz-6, oy-sz*1.4-6], [ox+sz+6, oy-sz*1.4-6],
+                        [ox-sz-6, oy+sz*1.4+6], [ox+sz+6, oy+sz*1.4+6]];
+      camCtx.lineWidth = 3;
+      corners.forEach(([cx,cy], i) => {
+        const dx = i%2===0?1:-1, dy = i<2?1:-1;
+        camCtx.beginPath();
+        camCtx.moveTo(cx, cy); camCtx.lineTo(cx+dx*12, cy);
+        camCtx.moveTo(cx, cy); camCtx.lineTo(cx, cy+dy*12);
+        camCtx.stroke();
+      });
+
+      // Label
+      camCtx.fillStyle = boxColor;
+      camCtx.font = `bold ${Math.max(10,12)}px 'Share Tech Mono'`;
+      camCtx.fillText(`OBSTACLE ${(state.obs_prob*100).toFixed(0)}%`, ox-sz-6, oy-sz*1.4-12);
+    }
+  }
+
+  // Scan line effect (moving)
+  const scanY = (step * 4) % H;
+  camCtx.fillStyle = 'rgba(0,229,255,0.04)';
+  camCtx.fillRect(0, scanY, W, 2);
+
+  // HUD overlay: crosshair
+  camCtx.strokeStyle = 'rgba(0,229,255,0.25)';
+  camCtx.lineWidth = 1;
+  camCtx.beginPath();
+  camCtx.moveTo(W/2-20, H/2); camCtx.lineTo(W/2+20, H/2);
+  camCtx.moveTo(W/2, H/2-20); camCtx.lineTo(W/2, H/2+20);
+  camCtx.arc(W/2, H/2, 30, 0, Math.PI*2);
+  camCtx.stroke();
+
+  // HUD text
+  camCtx.fillStyle = 'rgba(0,229,255,0.5)';
+  camCtx.font = `10px 'Share Tech Mono'`;
+  camCtx.fillText(`FRAME ${step.toString().padStart(4,'0')}`, 12, H-12);
+  camCtx.fillText(`CNN+LSTM ✓`, W-85, H-12);
+
+  // Danger vignette
+  if (state.danger > 0.5) {
+    const vigGrad = camCtx.createRadialGradient(W/2,H/2,H*0.2,W/2,H/2,H*0.8);
+    vigGrad.addColorStop(0, 'rgba(0,0,0,0)');
+    vigGrad.addColorStop(1, `rgba(255,0,50,${(state.danger-0.5)*0.5})`);
+    camCtx.fillStyle = vigGrad;
+    camCtx.fillRect(0,0,W,H);
+  }
+}
+
+// ── STEERING WHEEL ────────────────────────────────────
+function drawWheel(angleDeg) {
+  const W = 160, H = 160;
+  const cx = W/2, cy = H/2, r = 65;
+  wheelCtx.clearRect(0,0,W,H);
+
+  // Outer ring
+  wheelCtx.beginPath();
+  wheelCtx.arc(cx, cy, r, 0, Math.PI*2);
+  wheelCtx.strokeStyle = '#1a2840';
+  wheelCtx.lineWidth = 14;
+  wheelCtx.stroke();
+
+  // Active arc
+  const norm = angleDeg / 45;
+  const startA = -Math.PI/2;
+  const sweep  = (norm * Math.PI/2);
+  wheelCtx.beginPath();
+  wheelCtx.arc(cx, cy, r, startA, startA + sweep, sweep < 0);
+  const arcColor = Math.abs(norm) > 0.7 ? '#ff6b35' : '#00e5ff';
+  wheelCtx.strokeStyle = arcColor;
+  wheelCtx.lineWidth = 14;
+  wheelCtx.stroke();
+
+  // Spokes (rotated by angle)
+  const rad = angleDeg * Math.PI / 180;
+  wheelCtx.save();
+  wheelCtx.translate(cx, cy);
+  wheelCtx.rotate(rad);
+  wheelCtx.strokeStyle = '#1e3050';
+  wheelCtx.lineWidth = 3;
+  wheelCtx.lineCap = 'round';
+  for(let i=0; i<3; i++) {
+    wheelCtx.save();
+    wheelCtx.rotate(i * Math.PI * 2/3);
+    wheelCtx.beginPath();
+    wheelCtx.moveTo(0,0); wheelCtx.lineTo(0, -(r-10));
+    wheelCtx.stroke();
+    wheelCtx.restore();
+  }
+  // Hub
+  wheelCtx.beginPath();
+  wheelCtx.arc(0, 0, 10, 0, Math.PI*2);
+  wheelCtx.fillStyle = '#1a2840';
+  wheelCtx.fill();
+  wheelCtx.strokeStyle = arcColor;
+  wheelCtx.lineWidth = 2;
+  wheelCtx.stroke();
+  wheelCtx.restore();
+
+  // Angle text
+  wheelCtx.fillStyle = arcColor;
+  wheelCtx.font = `bold 14px 'Share Tech Mono'`;
+  wheelCtx.textAlign = 'center';
+  wheelCtx.fillText(`${angleDeg>0?'+':''}${angleDeg.toFixed(1)}°`, cx, cy + r + 16);
+  wheelCtx.textAlign = 'left';
+}
+
+// ── ATTENTION BAR ─────────────────────────────────────
+function drawAttention() {
+  const W = attnCanvas.offsetWidth || 260;
+  attnCanvas.width = W;
+  const H = 40, n = attnHistory.length;
+  const bw = W / n;
+  attnCtx.clearRect(0, 0, W, H);
+
+  attnHistory.forEach((v, i) => {
+    const x = i * bw;
+    const h = v * H;
+    const alpha = 0.3 + v * 0.7;
+    const g = attnCtx.createLinearGradient(x, H-h, x, H);
+    g.addColorStop(0, `rgba(0,229,255,${alpha})`);
+    g.addColorStop(1, `rgba(0,100,180,${alpha*0.4})`);
+    attnCtx.fillStyle = g;
+    attnCtx.fillRect(x+1, H-h, bw-2, h);
+
+    attnCtx.fillStyle = `rgba(255,255,255,0.4)`;
+    attnCtx.font = `8px 'Share Tech Mono'`;
+    attnCtx.fillText(`t-${n-1-i}`, x+2, H-2);
+  });
+}
+
+// ── MINIMAP ───────────────────────────────────────────
+function resizeMap() {
+  mapCanvas.width = mapCanvas.offsetWidth;
+  mapCanvas.height = 200;
+}
+
+function drawMap(steering, speed) {
+  const W = mapCanvas.width, H = mapCanvas.height;
+
+  // Move robot
+  robotAngle += (steering / 45) * 0.05;
+  robotX += Math.cos(robotAngle) * speed * 2;
+  robotY += Math.sin(robotAngle) * speed * 2;
+
+  // Wrap
+  if (robotX < 10) robotX = W-10;
+  if (robotX > W-10) robotX = 10;
+  if (robotY < 10) robotY = H-10;
+  if (robotY > H-10) robotY = 10;
+
+  robotPath.push({x: robotX, y: robotY, danger: obstacleSize/70});
+  if (robotPath.length > 200) robotPath.shift();
+
+  mapCtx.fillStyle = '#08101a';
+  mapCtx.fillRect(0, 0, W, H);
+
+  // Grid
+  mapCtx.strokeStyle = 'rgba(26,40,64,0.6)';
+  mapCtx.lineWidth = 1;
+  for(let x=0;x<W;x+=30){mapCtx.beginPath();mapCtx.moveTo(x,0);mapCtx.lineTo(x,H);mapCtx.stroke();}
+  for(let y=0;y<H;y+=30){mapCtx.beginPath();mapCtx.moveTo(0,y);mapCtx.lineTo(W,y);mapCtx.stroke();}
+
+  // Path trail
+  robotPath.forEach((p, i) => {
+    if (i === 0) return;
+    const alpha = i / robotPath.length;
+    const col = p.danger > 0.5 ? `rgba(255,42,74,${alpha*0.8})` :
+                p.danger > 0.2 ? `rgba(255,214,0,${alpha*0.7})`  : `rgba(0,229,255,${alpha*0.6})`;
+    mapCtx.fillStyle = col;
+    mapCtx.fillRect(p.x-1, p.y-1, 2, 2);
+  });
+
+  // Robot icon
+  mapCtx.save();
+  mapCtx.translate(robotX, robotY);
+  mapCtx.rotate(robotAngle);
+  mapCtx.fillStyle = '#00e5ff';
+  mapCtx.beginPath();
+  mapCtx.moveTo(8, 0); mapCtx.lineTo(-5, -5); mapCtx.lineTo(-5, 5);
+  mapCtx.closePath(); mapCtx.fill();
+
+  // Sensor cone
+  mapCtx.fillStyle = 'rgba(0,229,255,0.08)';
+  mapCtx.beginPath();
+  mapCtx.moveTo(0, 0);
+  mapCtx.arc(0, 0, 40, -0.4, 0.4);
+  mapCtx.closePath(); mapCtx.fill();
+  mapCtx.restore();
+}
+
+// ── ARCHITECTURE DIAGRAM ──────────────────────────────
+function drawArch() {
+  const W = archCanvas.offsetWidth || 320;
+  archCanvas.width = W;
+  const H = 220;
+  archCtx.clearRect(0, 0, W, H);
+
+  const blocks = [
+    { label: 'INPUT\nFRAMES', sub: '(B, 10, 3, 64, 64)', color: '#1a3050', accent: '#00e5ff', x: 16, y: 12, w: 56, h: 180 },
+    { label: 'CNN\nENCODER', sub: '4×Conv blocks\nBN + ReLU', color: '#1a3020', accent: '#00ff9d', x: 84, y: 30, w: 60, h: 144 },
+    { label: 'LSTM\nATTN', sub: '2 layers\nhidden=512', color: '#301a20', accent: '#ff6b35', x: 158, y: 50, w: 56, h: 100 },
+    { label: 'NAV\nHEADS', sub: '5 outputs\nDetect+Control', color: '#301a30', accent: '#a78bfa', x: 228, y: 30, w: 60, h: 144 },
+  ];
+
+  // Arrows
+  const arrowPairs = [[72,96],[144,96],[214,96]];
+  arrowPairs.forEach(([x,y]) => {
+    archCtx.strokeStyle = '#2a3d5a';
+    archCtx.lineWidth = 2;
+    archCtx.setLineDash([4,3]);
+    archCtx.beginPath();
+    archCtx.moveTo(x, y); archCtx.lineTo(x+12, y);
+    archCtx.stroke();
+    archCtx.setLineDash([]);
+    archCtx.fillStyle = '#2a3d5a';
+    archCtx.beginPath();
+    archCtx.moveTo(x+12, y-4); archCtx.lineTo(x+18, y); archCtx.lineTo(x+12, y+4);
+    archCtx.fill();
+  });
+
+  blocks.forEach(b => {
+    // Block bg
+    archCtx.fillStyle = b.color;
+    archCtx.beginPath();
+    archCtx.roundRect(b.x, b.y, b.w, b.h, 4);
+    archCtx.fill();
+    // Border
+    archCtx.strokeStyle = b.accent;
+    archCtx.lineWidth = 1.5;
+    archCtx.beginPath();
+    archCtx.roundRect(b.x, b.y, b.w, b.h, 4);
+    archCtx.stroke();
+    // Glow top
+    archCtx.fillStyle = b.accent;
+    archCtx.fillRect(b.x+4, b.y, b.w-8, 2);
+    // Text
+    archCtx.fillStyle = b.accent;
+    archCtx.font = `bold 8.5px 'Share Tech Mono'`;
+    archCtx.textAlign = 'center';
+    const lines = b.label.split('\n');
+    lines.forEach((l,i) => archCtx.fillText(l, b.x+b.w/2, b.y+18+i*11));
+    archCtx.fillStyle = 'rgba(180,210,240,0.45)';
+    archCtx.font = `7px 'Share Tech Mono'`;
+    const subs = b.sub.split('\n');
+    subs.forEach((l,i) => archCtx.fillText(l, b.x+b.w/2, b.y+b.h-22+i*10));
+    archCtx.textAlign = 'left';
+  });
+
+  // Feature dim label
+  archCtx.fillStyle = 'rgba(0,229,255,0.4)';
+  archCtx.font = `7px 'Share Tech Mono'`;
+  archCtx.textAlign = 'center';
+  archCtx.fillText('feat=256', 114, H-5);
+  archCtx.fillText('hidden=512', 186, H-5);
+  archCtx.textAlign = 'left';
+}
+
+// ── HUD UPDATE ────────────────────────────────────────
+function updateHUD(state) {
+  // Gauges
+  document.getElementById('g-dist').textContent  = state.distance.toFixed(1);
+  document.getElementById('g-speed').textContent = (state.speed*100).toFixed(0)+'%';
+  const steerVal = state.steering;
+  document.getElementById('g-steer').textContent = (steerVal>0?'+':'')+steerVal.toFixed(1);
+
+  // Color-coded distance
+  const dc = document.getElementById('g-dist');
+  dc.style.color = state.distance < 1.5 ? '#ff2a4a' : state.distance < 4 ? '#ffd600' : '#00e5ff';
+
+  // Bar metrics
+  document.getElementById('v-obs').textContent    = (state.obs_prob*100).toFixed(0)+'%';
+  document.getElementById('b-obs').style.width    = (state.obs_prob*100)+'%';
+  document.getElementById('v-danger').textContent = (state.danger*100).toFixed(0)+'%';
+  document.getElementById('b-danger').style.width = (state.danger*100)+'%';
+  document.getElementById('v-speed').textContent  = (state.speed*100).toFixed(0)+'%';
+  document.getElementById('b-speed').style.width  = (state.speed*100)+'%';
+
+  // Danger bar color
+  const dbColor = state.danger > 0.7 ? '#ff2a4a' : state.danger > 0.4 ? '#ffd600' : '#00ff9d';
+  document.getElementById('b-danger').style.background = dbColor;
+
+  // Action text
+  const actionEl = document.getElementById('action-text');
+  let action, color;
+  if (state.danger > 0.8) {
+    action = '🛑 EMERGENCY STOP'; color = '#ff2a4a';
+  } else if (state.danger > 0.5) {
+    action = `⚠️ EVADE — Steer ${steerVal>0?'+':''}${steerVal.toFixed(1)}°`; color = '#ffd600';
+  } else if (state.obs_prob > 0.3) {
+    action = `🔄 NAVIGATE — Adjust ${steerVal>0?'+':''}${steerVal.toFixed(1)}°`; color = '#ff6b35';
+  } else {
+    action = '✅ CLEAR PATH — Full Speed'; color = '#00ff9d';
+  }
+  actionEl.textContent = action;
+  actionEl.style.color = color;
+
+  // Log events
+  if (state.danger > 0.8 && step % 8 === 0) addLog('EMERGENCY STOP triggered', 'danger');
+  else if (state.danger > 0.5 && step % 12 === 0) addLog(`Obstacle @ ${state.distance.toFixed(1)}m — evading`, 'warn');
+  else if (step % 20 === 0) addLog(`Navigating — clear path`, 'ok');
+}
+
+let logCount = 0;
+function addLog(msg, cls='') {
+  const li = document.createElement('li');
+  li.className = cls;
+  const t = new Date();
+  const ts = `${t.getHours().toString().padStart(2,'0')}:${t.getMinutes().toString().padStart(2,'0')}:${t.getSeconds().toString().padStart(2,'0')}`;
+  li.innerHTML = `<span class="ts">${ts}</span><span>${msg}</span>`;
+  const list = document.getElementById('log-list');
+  list.insertBefore(li, list.firstChild);
+  if (list.children.length > 30) list.removeChild(list.lastChild);
+  logCount++;
+}
+
+// ── CLOCK ─────────────────────────────────────────────
+function updateClock() {
+  const t = new Date();
+  document.getElementById('global-time').textContent =
+    `${t.getHours().toString().padStart(2,'0')}:${t.getMinutes().toString().padStart(2,'0')}:${t.getSeconds().toString().padStart(2,'0')}`;
+}
+setInterval(updateClock, 1000);
+
+// ── CONTROLS ──────────────────────────────────────────
+function toggleSim() {
+  running = !running;
+  const btn = document.getElementById('btn-sim');
+  btn.textContent = running ? '⏸ Pause' : '▶ Resume';
+  btn.classList.toggle('active', running);
+}
+function triggerObstacle() { obstacleMode = true; }
+function clearObstacle()   { obstacleMode = false; }
+function setScene(s)       { scene = s; }
+
+// ── MAIN LOOP ─────────────────────────────────────────
+function loop() {
+  if (running) {
+    resizeCam();
+    const state = simulateModelOutput();
+    drawCamera(state);
+    drawWheel(state.steering);
+    drawAttention();
+    drawMap(state.steering, state.speed);
+    updateHUD(state);
+    step++;
+  }
+  requestAnimationFrame(loop);
+}
+
+// Init
+window.addEventListener('load', () => {
+  resizeCam();
+  resizeMap();
+  drawArch();
+  addLog('System initialized — CNN+RNN loaded', 'ok');
+  addLog('Sequence length: 10 frames', 'ok');
+  addLog('Model parameters: 5.2M', 'ok');
+  loop();
+});
+
+window.addEventListener('resize', () => {
+  resizeCam();
+  resizeMap();
+  drawArch();
+});
+</script>
+</body>
+</html>
