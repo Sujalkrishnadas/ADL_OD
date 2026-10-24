@@ -3,13 +3,13 @@
 
 ---
 
-## 🧠 Project Overview
+## Project Overview
 
 This project implements a **CNN + LSTM hybrid deep learning model** for real-time autonomous robot navigation and obstacle detection. The model processes **sequences of camera frames**, combining spatial understanding (CNN) with temporal reasoning (RNN) to make safe navigation decisions.
 
 ---
 
-## 🏗️ Architecture
+## Architecture
 
 ```
 [Frame Sequence: B × 10 × 3 × 64 × 64]
@@ -47,7 +47,7 @@ This project implements a **CNN + LSTM hybrid deep learning model** for real-tim
 
 ---
 
-## 📁 Project Structure
+## Project Structure
 
 ```
 cnn_rnn_navigation/
@@ -67,7 +67,7 @@ cnn_rnn_navigation/
 
 ---
 
-## 🚀 Setup & Usage
+## Setup & Usage
 
 ### 1. Install Dependencies
 ```bash
@@ -97,7 +97,7 @@ Open `dashboard.html` in any browser. It simulates real-time inference with:
 
 ---
 
-## 🧩 Key Concepts Explained
+## Key Concepts Explained
 
 ### Why CNN + RNN?
 
@@ -123,18 +123,18 @@ Obstacle detection and danger prediction are weighted higher because safety is t
 
 ---
 
-## 🔄 Navigation Logic
+## Navigation Logic
 
 | Danger Score | Decision |
 |---|---|
-| > 0.8 | 🛑 Emergency Stop |
-| 0.5 – 0.8 | ⚠️ Evade + Steer away |
-| 0.2 – 0.5 | 🔄 Navigate + Adjust angle |
-| < 0.2 | ✅ Full speed ahead |
+| > 0.8 | Emergency Stop |
+| 0.5 – 0.8 | Evade + Steer away |
+| 0.2 – 0.5 | Navigate + Adjust angle |
+| < 0.2 | Full speed ahead |
 
 ---
 
-## 🔧 Extending the Project
+## Extending the Project
 
 ### Use Real Camera Data (ROS)
 ```python
@@ -167,7 +167,7 @@ combined    = torch.cat([rgb_feats, depth_feats], dim=-1)
 
 ---
 
-## 📊 Expected Results
+## Expected Results
 
 After 15 epochs on synthetic data:
 - **Train Loss**: ~0.30–0.45
@@ -177,7 +177,7 @@ After 15 epochs on synthetic data:
 
 ---
 
-## 🏆 Learning Outcomes
+## Learning Outcomes
 
 1. **CNN for spatial feature extraction** from image sequences
 2. **LSTM for temporal dynamics** — understanding motion not just position
